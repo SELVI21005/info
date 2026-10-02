@@ -4,7 +4,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 import base64
 import hashlib
 import hmac
@@ -15,6 +15,8 @@ import secrets
 import smtplib
 import shutil
 from email.message import EmailMessage
+from services.behavioral_analysis import analyze_behavior
+from services.threat_prediction import predict_threat
 
 from services.static_analysis import analyze_file
 from services.risk_service import (
@@ -131,14 +133,16 @@ class ResetPasswordRequest(BaseModel):
 
 def load_db():
 
-    if not DB_FILE.exists():
+    default_db = {
+        "users": [],
+        "detections": [],
+        "alerts": [],
+        "reports": [],
+        "notifications": []
+    }
 
-        return {
-            "users": [],
-            "detections": [],
-            "alerts": [],
-            "reports": []
-        }
+    if not DB_FILE.exists():
+        return default_db.copy()
 
     try:
 
@@ -147,17 +151,18 @@ def load_db():
             "r",
             encoding="utf-8"
         ) as file:
+            loaded_db = json.load(file)
 
-            return json.load(file)
+        if not isinstance(loaded_db, dict):
+            return default_db.copy()
+
+        for key, value in default_db.items():
+            loaded_db.setdefault(key, value)
+
+        return loaded_db
 
     except Exception:
-
-        return {
-            "users": [],
-            "detections": [],
-            "alerts": [],
-            "reports": []
-        }
+        return default_db.copy()
 
 
 def save_db(db):
@@ -174,6 +179,44 @@ def save_db(db):
             indent=2,
             default=str
         )
+
+
+def build_notification(alert, detection):
+    if not alert:
+        return None
+
+    detection_id = detection.get("id") or alert.get("detection_id")
+    filename = detection.get("filename") or alert.get("filename")
+    timestamp = detection.get("timestamp") or alert.get("timestamp") or datetime.now().isoformat()
+    severity = str(alert.get("risk_level") or "High").capitalize()
+
+    return {
+        "id": str(uuid.uuid4()),
+        "title": "High-risk threat detected",
+        "message": alert.get("message") or f"High-risk file detected: {filename or 'unknown file'}",
+        "severity": severity,
+        "detection_id": detection_id,
+        "related_detection_id": detection_id,
+        "related_file": filename,
+        "filename": filename,
+        "alert_id": alert.get("id"),
+        "timestamp": timestamp,
+        "read": False,
+        "status": "Unread"
+    }
+
+
+def find_notification(notification_id, db=None):
+    db = db or load_db()
+    notifications = db.get("notifications", [])
+
+    return next(
+        (
+            notification for notification in notifications
+            if notification.get("id") == notification_id
+        ),
+        None
+    )
 
 
 def hash_password(password):
@@ -534,6 +577,21 @@ async def analyze_uploaded_file(
             status_code=500,
             detail=f"Failed to save file: {str(error)}"
         )
+        # --------------------------------------------------------
+    # BEHAVIORAL ANALYSIS - MILESTONE 3
+    # --------------------------------------------------------
+
+    try:
+        behavioral_result = analyze_behavior(
+            str(upload_path)
+        )
+    except Exception as error:
+        behavioral_result = {
+            "status": "error",
+            "behavioral_score": 0,
+            "behavioral_risk_level": "Unknown",
+            "error": str(error)
+        }
 
     # --------------------------------------------------------
     # STATIC ANALYSIS
@@ -612,23 +670,6 @@ async def analyze_uploaded_file(
         )
     )
 
-    # --------------------------------------------------------
-    # FINAL RISK SCORE
-    # --------------------------------------------------------
-
-    final_score = calculate_risk_score(
-        static_score,
-        ml_result
-    )
-
-    risk_level = get_risk_level(
-        final_score
-    )
-
-    # --------------------------------------------------------
-    # FINAL CLASSIFICATION
-    # --------------------------------------------------------
-
     ml_classification = ml_result.get(
         "classification",
         "Unknown"
@@ -639,15 +680,59 @@ async def analyze_uploaded_file(
         "Unknown"
     )
 
-    if ml_classification in [
-        "Malware",
-        "Benign"
-    ]:
+    # --------------------------------------------------------
+    # THREAT PREDICTION
+    # --------------------------------------------------------
 
-        classification = ml_classification
+    threat_prediction = predict_threat(
+        static_score,
+        ml_result,
+        behavioral_result
+    )
 
+    # --------------------------------------------------------
+    # FINAL RISK SCORE
+    # --------------------------------------------------------
+
+    yara_analysis = static_result.get(
+        "yara_analysis",
+        {}
+    )
+
+    threat_name = str(
+        threat_prediction.get("threat_prediction", "")
+    ).lower()
+
+    suspicious_signal = (
+        str(static_classification).lower() in {"suspicious", "malicious"}
+        or bool(yara_analysis.get("matched"))
+        or threat_name in {"suspicious", "malicious"}
+    )
+
+    final_score = calculate_risk_score(
+        static_score,
+        ml_result,
+        suspicious_signal=suspicious_signal,
+        threat_prediction=threat_prediction,
+    )
+
+    risk_level = get_risk_level(
+        final_score
+    )
+
+    # --------------------------------------------------------
+    # FINAL CLASSIFICATION
+    # --------------------------------------------------------
+
+    if ml_classification == "Malware":
+        classification = "Malware"
+    elif static_classification.lower() == "malicious" or threat_name == "malicious":
+        classification = "Malware"
+    elif suspicious_signal:
+        classification = "Suspicious"
+    elif ml_classification == "Benign":
+        classification = "Benign"
     else:
-
         classification = static_classification
 
     # --------------------------------------------------------
@@ -703,11 +788,14 @@ async def analyze_uploaded_file(
 
         "risk_level": risk_level,
 
+        "threat_prediction": threat_prediction,
+
         "risk_explanation": risk_explanation,
 
         "static_analysis": static_result,
+        "ml_analysis": ml_result,
+        "behavioral_analysis": behavioral_result
 
-        "ml_analysis": ml_result
     }
 
     # --------------------------------------------------------
@@ -734,7 +822,8 @@ async def analyze_uploaded_file(
     generated_alert = None
 
     if should_create_alert(
-        final_score
+        final_score,
+        classification
     ):
 
         alert = {
@@ -767,6 +856,12 @@ async def analyze_uploaded_file(
         ).append(
             alert
         )
+
+        notification = build_notification(alert, detection)
+        if notification:
+            db.setdefault("notifications", []).append(notification)
+            alert["notification_id"] = notification["id"]
+            alert["notification_status"] = "Unread"
 
         generated_alert = alert
 
@@ -914,6 +1009,80 @@ def get_alerts():
         "success": True,
         "count": len(alerts),
         "alerts": alerts
+    }
+
+
+# ============================================================
+# GET NOTIFICATIONS
+# ============================================================
+
+@app.get(
+    "/api/notifications",
+    tags=["Threat Monitoring"],
+    summary="List notifications",
+    description="Return generated notifications for high-risk detections."
+)
+def get_notifications():
+
+    db = load_db()
+    notifications = db.get("notifications", [])
+
+    return {
+        "success": True,
+        "count": len(notifications),
+        "notifications": notifications
+    }
+
+
+@app.get(
+    "/api/notifications/unread-count",
+    tags=["Threat Monitoring"],
+    summary="Get unread notification count",
+    description="Return how many notifications are still unread."
+)
+def get_unread_notifications_count():
+
+    db = load_db()
+    notifications = db.get("notifications", [])
+    unread_count = sum(
+        1 for item in notifications if not item.get("read", False)
+    )
+
+    return {
+        "success": True,
+        "unread_count": unread_count,
+        "count": unread_count
+    }
+
+
+@app.patch(
+    "/api/notifications/{notification_id}/read",
+    tags=["Threat Monitoring"],
+    summary="Mark a notification as read",
+    description="Mark an existing notification as read."
+)
+@app.post(
+    "/api/notifications/{notification_id}/read",
+    tags=["Threat Monitoring"],
+    summary="Mark a notification as read",
+    description="Mark an existing notification as read."
+)
+def mark_notification_read(notification_id: str):
+
+    db = load_db()
+    notification = find_notification(notification_id, db)
+
+    if not notification:
+        raise HTTPException(status_code=404, detail="Notification not found")
+
+    notification["read"] = True
+    notification["status"] = "Read"
+    save_db(db)
+
+    return {
+        "success": True,
+        "message": "Notification marked as read",
+        "notification": notification
     }
 
 
@@ -1072,19 +1241,20 @@ def get_dashboard():
     malware_count = sum(
         1
         for d in detections
-        if d.get("classification") == "Malware"
+        if str(d.get("classification", "")).strip().casefold() == "malware"
     )
 
     benign_count = sum(
         1
         for d in detections
-        if d.get("classification") == "Benign"
+        if str(d.get("classification", "")).strip().casefold()
+        in {"benign", "likely benign"}
     )
 
     suspicious_count = sum(
         1
         for d in detections
-        if d.get("classification") == "Suspicious"
+        if str(d.get("classification", "")).strip().casefold() == "suspicious"
     )
 
     high_risk = sum(
@@ -1104,6 +1274,116 @@ def get_dashboard():
         for d in detections
         if d.get("risk_level") == "Low"
     )
+
+    threat_prediction_counts = {
+        "Benign": 0,
+        "Suspicious": 0,
+        "Malicious": 0,
+    }
+    behavioral_risk_distribution = {
+        "High": 0,
+        "Medium": 0,
+        "Low": 0,
+        "Unknown": 0,
+    }
+    threat_scores = []
+    behavioral_scores = []
+    recent_detections = []
+    timestamp_counts = {}
+
+    for detection in detections:
+        threat_result = detection.get("threat_prediction", {})
+        if not isinstance(threat_result, dict):
+            threat_result = {}
+
+        static_result = detection.get("static_analysis", {})
+        if not isinstance(static_result, dict):
+            static_result = {}
+        ml_result = detection.get("ml_analysis", {})
+        if not isinstance(ml_result, dict):
+            ml_result = {}
+        behavioral_result = detection.get("behavioral_analysis", {})
+        if not isinstance(behavioral_result, dict):
+            behavioral_result = {}
+
+        derived_prediction = predict_threat(
+            static_result.get("static_risk_score", detection.get("risk_score", 0)),
+            ml_result,
+            behavioral_result,
+        )
+        threat_name = (
+            threat_result.get("threat_prediction")
+            or derived_prediction.get("threat_prediction")
+        )
+        threat_score = threat_result.get("threat_score")
+        if threat_score is None:
+            threat_score = derived_prediction.get("threat_score")
+
+        if threat_name in threat_prediction_counts:
+            threat_prediction_counts[threat_name] += 1
+
+        if threat_score is None:
+            threat_score = detection.get("risk_score")
+
+        try:
+            if threat_score is not None:
+                threat_scores.append(float(threat_score))
+        except (TypeError, ValueError):
+            pass
+
+        behavioral_level = behavioral_result.get(
+            "behavioral_risk_level", "Unknown"
+        )
+        behavioral_score = behavioral_result.get("behavioral_score")
+
+        if behavioral_level not in behavioral_risk_distribution:
+            behavioral_level = "Unknown"
+        behavioral_risk_distribution[behavioral_level] += 1
+
+        try:
+            if behavioral_score is not None:
+                behavioral_scores.append(float(behavioral_score))
+        except (TypeError, ValueError):
+            pass
+
+        recent_detections.append({
+            "id": detection.get("id"),
+            "timestamp": detection.get("timestamp"),
+            "filename": detection.get("filename"),
+            "classification": detection.get("classification"),
+            "threat_prediction": threat_name or "Unknown",
+            "threat_score": threat_score,
+            "risk_level": detection.get("risk_level", "Unknown"),
+            "behavioral_risk_level": behavioral_level,
+            "behavioral_score": behavioral_score,
+        })
+
+        timestamp = detection.get("timestamp")
+        try:
+            parsed_timestamp = datetime.fromisoformat(
+                str(timestamp).replace("Z", "+00:00")
+            )
+            detection_date = parsed_timestamp.date().isoformat()
+            timestamp_counts[detection_date] = (
+                timestamp_counts.get(detection_date, 0) + 1
+            )
+        except (TypeError, ValueError):
+            pass
+
+    recent_detections.sort(
+        key=lambda item: item.get("timestamp") or "",
+        reverse=True
+    )
+
+    recent_detection_trend = []
+    if timestamp_counts:
+        latest_date = max(datetime.fromisoformat(day).date() for day in timestamp_counts)
+        for day_offset in range(6, -1, -1):
+            trend_date = (latest_date - timedelta(days=day_offset)).isoformat()
+            recent_detection_trend.append({
+                "date": trend_date,
+                "count": timestamp_counts.get(trend_date, 0),
+            })
 
     return {
 
@@ -1131,6 +1411,30 @@ def get_dashboard():
 
             "low_risk":
                 low_risk,
+
+            "threat_prediction_counts":
+                threat_prediction_counts,
+
+            "risk_distribution": {
+                "High": high_risk,
+                "Medium": medium_risk,
+                "Low": low_risk,
+            },
+
+            "behavioral_risk_distribution":
+                behavioral_risk_distribution,
+
+            "average_threat_score": round(
+                sum(threat_scores) / len(threat_scores), 2
+            ) if threat_scores else 0,
+
+            "average_behavioral_score": round(
+                sum(behavioral_scores) / len(behavioral_scores), 2
+            ) if behavioral_scores else 0,
+
+            "recent_detections": recent_detections[:10],
+
+            "recent_detection_trend": recent_detection_trend,
 
             "total_alerts":
                 len(alerts)
@@ -1224,5 +1528,4 @@ def reset_password(request: ResetPasswordRequest):
     user.pop("password_reset_token_hash", None)
     user.pop("password_reset_expires_at", None)
     save_db(db)
-
     return {"message": "Password reset successfully"}

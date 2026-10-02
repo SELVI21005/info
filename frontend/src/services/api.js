@@ -108,6 +108,31 @@ export async function getAlerts() {
   return parseResponse(response, "Failed to load alerts");
 }
 
+export async function getNotifications() {
+  const response = await fetch(`${API_BASE_URL}/api/notifications`, {
+    headers: authHeaders(),
+  });
+
+  return parseResponse(response, "Failed to load notifications");
+}
+
+export async function getUnreadNotificationCount() {
+  const response = await fetch(`${API_BASE_URL}/api/notifications/unread-count`, {
+    headers: authHeaders(),
+  });
+
+  return parseResponse(response, "Failed to load unread notification count");
+}
+
+export async function markNotificationRead(notificationId) {
+  const response = await fetch(`${API_BASE_URL}/api/notifications/${notificationId}/read`, {
+    method: "PATCH",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+  });
+
+  return parseResponse(response, "Failed to update notification");
+}
+
 export async function getReports() {
   const response = await fetch(`${API_BASE_URL}/api/reports`, {
     headers: authHeaders(),

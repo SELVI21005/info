@@ -576,6 +576,83 @@ input {
   display: block;
 }
 
+.analytics-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.analytics-recent {
+  margin-top: 22px;
+}
+
+.analytics-trend {
+  max-width: 620px;
+  margin-top: 22px;
+}
+
+.analytics-trend h3 {
+  margin: 0 0 12px;
+  color: #e2e8f0;
+  font-size: 14px;
+}
+
+.analytics-trend-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  color: #9aa7ba;
+  font-size: 12px;
+}
+
+.analytics-trend-row strong {
+  color: #e2e8f0;
+  text-align: right;
+}
+
+.analytics-trend-track {
+  height: 8px;
+  overflow: hidden;
+  background: #172235;
+  border-radius: 4px;
+}
+
+.analytics-trend-track span {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  background: #22d3ee;
+  border-radius: inherit;
+}
+
+.analytics-recent h3 {
+  margin: 0 0 12px;
+  color: #e2e8f0;
+  font-size: 14px;
+}
+
+.analytics-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-top: 1px solid #1c2637;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.analytics-row strong {
+  color: #67e8f9;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.analytics-empty {
+  margin: 0;
+  color: #718096;
+  font-size: 13px;
+}
+
 .dashboard-page {
   width: 100%;
   max-width: 1200px;
@@ -1501,6 +1578,10 @@ a:focus-visible {
 .sidebar .theme-toggle { width: 100%; justify-content: center; margin: 0 0 22px; }
 .brand h2, .page-header h1, .stat-card h2, .section-header h2, .upload-card h2, .result-header h2 { color: var(--tl-text) !important; }
 .brand span, .page-header p, .section-header p, .stat-card p, .monitoring-card span, .upload-card > p { color: var(--tl-muted) !important; }
+.analytics-recent h3, .analytics-row { color: var(--tl-text) !important; }
+.analytics-row { border-color: var(--tl-border); }
+.analytics-row strong { color: var(--tl-accent) !important; }
+.analytics-empty { color: var(--tl-muted) !important; }
 .nav-link:hover, .logout-button:hover { background: var(--tl-surface-alt) !important; color: var(--tl-text) !important; }
 .nav-link.active, .stat-icon, .upload-icon, .file-input { background: color-mix(in srgb, var(--tl-accent) 12%, var(--tl-surface)) !important; color: var(--tl-accent) !important; }
 .sidebar-bottom, .stat-card, .dashboard-section, .upload-card, .result-card, .history-card, .reports-card, .alerts-card, .analysis-card, .analysis-section, .empty-state, .loading { background: var(--tl-surface) !important; border-color: var(--tl-border) !important; }

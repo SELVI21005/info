@@ -19,9 +19,13 @@ from reportlab.platypus import (
 
 
 def generate_report(analysis, alert=None):
+    threat_prediction = analysis.get("threat_prediction") or {}
+    behavioral_analysis = analysis.get("behavioral_analysis") or {}
+
     return {
         "report_type": "Malware Analysis Report",
         "generated_at": datetime.now().isoformat(),
+        "detection_timestamp": analysis.get("timestamp") or datetime.now().isoformat(),
         "filename": analysis.get("filename"),
         "classification": analysis.get("classification"),
         "risk_score": analysis.get("risk_score"),
@@ -31,6 +35,15 @@ def generate_report(analysis, alert=None):
         "file_size": analysis.get("file_size"),
         "static_analysis": analysis.get("static_analysis"),
         "ml_analysis": analysis.get("ml_analysis"),
+        "behavioral_analysis": behavioral_analysis,
+        "behavioral_score": behavioral_analysis.get("behavioral_score"),
+        "behavioral_risk_level": behavioral_analysis.get("behavioral_risk_level"),
+        "behavioral_indicators": behavioral_analysis.get("indicators"),
+        "threat_prediction": threat_prediction,
+        "threat_level": threat_prediction.get("threat_level"),
+        "threat_score": threat_prediction.get("threat_score"),
+        "threat_description": threat_prediction.get("threat_prediction"),
+        "alerts": [alert] if alert else [],
         "alert_status": {
             "generated": bool(alert),
             "reason": alert.get("message") if alert else "No alert generated",
@@ -59,6 +72,8 @@ def _section_rows(report):
     metadata = static.get("metadata") or {}
     pe = static.get("pe_analysis") or {}
     ml = report.get("ml_analysis") or {}
+    behavioral_analysis = report.get("behavioral_analysis") or {}
+    threat_prediction = report.get("threat_prediction") or {}
     alert = report.get("alert_status") or {}
 
     return [
@@ -69,6 +84,7 @@ def _section_rows(report):
             ("File identification", identification),
             ("MD5", static.get("md5")),
             ("SHA-256", report.get("sha256") or static.get("sha256")),
+            ("Detection timestamp", report.get("detection_timestamp")),
             ("Metadata", metadata),
         ]),
         ("CLASSIFICATION SUMMARY", [
@@ -97,6 +113,18 @@ def _section_rows(report):
             ("Classification", ml.get("classification")),
             ("Confidence", ml.get("confidence")),
         ]),
+        ("BEHAVIORAL ANALYSIS", [
+            ("Behavioral score", behavioral_analysis.get("behavioral_score")),
+            ("Behavioral risk level", behavioral_analysis.get("behavioral_risk_level")),
+            ("Indicators", behavioral_analysis.get("indicators")),
+            ("Network indicators", behavioral_analysis.get("network_indicators")),
+        ]),
+        ("THREAT PREDICTION", [
+            ("Threat prediction", threat_prediction.get("threat_prediction")),
+            ("Threat level", threat_prediction.get("threat_level")),
+            ("Threat score", threat_prediction.get("threat_score")),
+            ("Component scores", threat_prediction.get("component_scores")),
+        ]),
         ("RISK ASSESSMENT", [
             ("Final risk score", report.get("risk_score")),
             ("Risk level", report.get("risk_level")),
@@ -106,6 +134,7 @@ def _section_rows(report):
             ("Alert generated", alert.get("generated", False)),
             ("Alert reason", alert.get("reason")),
             ("Alert timestamp", alert.get("timestamp")),
+            ("Alerts", report.get("alerts")),
         ]),
     ]
 
@@ -194,14 +223,19 @@ def build_excel_report(report):
     header_fill = PatternFill("solid", fgColor="12304A")
     section_fill = PatternFill("solid", fgColor="DDEFF3")
 
-    for sheet_name, rows in [
-        ("Summary", [("Report ID", report.get("id")), ("Generated", report.get("generated_at")), ("Classification", report.get("classification")), ("Risk Score", report.get("risk_score")), ("Risk Level", report.get("risk_level"))]),
-        ("File Information", _section_rows(report)[0][1]),
-        ("Static Analysis", _section_rows(report)[2][1]),
-        ("ML Analysis", _section_rows(report)[3][1]),
-        ("Risk Assessment", _section_rows(report)[4][1]),
-        ("Indicators", [("Suspicious keywords", (report.get("static_analysis") or {}).get("suspicious_keywords")), ("URLs", (report.get("static_analysis") or {}).get("urls")), ("IP addresses", (report.get("static_analysis") or {}).get("ips")), ("Suspicious imports", (report.get("static_analysis") or {}).get("suspicious_imports"))]),
-    ]:
+    section_map = {
+        "Summary": [("Report ID", report.get("id")), ("Generated", report.get("generated_at")), ("Classification", report.get("classification")), ("Risk Score", report.get("risk_score")), ("Risk Level", report.get("risk_level")), ("Detection Timestamp", report.get("detection_timestamp"))],
+        "File Information": _section_rows(report)[0][1],
+        "Static Analysis": _section_rows(report)[2][1],
+        "ML Analysis": _section_rows(report)[3][1],
+        "Behavioral Analysis": _section_rows(report)[4][1],
+        "Threat Prediction": _section_rows(report)[5][1],
+        "Risk Assessment": _section_rows(report)[6][1],
+        "Alert Status": _section_rows(report)[7][1],
+        "Indicators": [("Suspicious keywords", (report.get("static_analysis") or {}).get("suspicious_keywords")), ("URLs", (report.get("static_analysis") or {}).get("urls")), ("IP addresses", (report.get("static_analysis") or {}).get("ips")), ("Suspicious imports", (report.get("static_analysis") or {}).get("suspicious_imports"))],
+    }
+
+    for sheet_name, rows in section_map.items():
         sheet = workbook.create_sheet(sheet_name)
         sheet.append(["Field", "Value"])
         for cell in sheet[1]:

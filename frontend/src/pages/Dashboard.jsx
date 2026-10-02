@@ -18,6 +18,25 @@ const EMPTY_DASHBOARD = {
   medium_risk: 0,
   low_risk: 0,
   total_alerts: 0,
+  threat_prediction_counts: {
+    Benign: 0,
+    Suspicious: 0,
+    Malicious: 0,
+  },
+  risk_distribution: {
+    High: 0,
+    Medium: 0,
+    Low: 0,
+  },
+  behavioral_risk_distribution: {
+    High: 0,
+    Medium: 0,
+    Low: 0,
+    Unknown: 0,
+  },
+  average_threat_score: 0,
+  average_behavioral_score: 0,
+  recent_detections: [],
 };
 
 function normalizeDashboard(payload) {
@@ -59,6 +78,10 @@ function Dashboard() {
   }
 
   const stats = dashboard ?? EMPTY_DASHBOARD;
+  const trend = Array.isArray(stats.recent_detection_trend)
+    ? stats.recent_detection_trend
+    : [];
+  const trendMaximum = Math.max(1, ...trend.map((item) => item.count ?? 0));
 
   const cards = [
     {
@@ -167,6 +190,112 @@ function Dashboard() {
             <span>Alerts generated</span>
             <strong>{stats.total_alerts ?? 0}</strong>
           </div>
+        </div>
+      </div>
+
+      <div className="dashboard-section">
+        <div className="section-header">
+          <div>
+            <h2>Threat Analytics</h2>
+            <p>
+              Combined threat and behavioral indicators from recent analysis.
+            </p>
+          </div>
+        </div>
+
+        <div className="monitoring-card analytics-grid">
+          <div>
+            <span>Malicious predictions</span>
+            <strong>{stats.threat_prediction_counts?.Malicious ?? 0}</strong>
+          </div>
+          <div>
+            <span>Suspicious predictions</span>
+            <strong>{stats.threat_prediction_counts?.Suspicious ?? 0}</strong>
+          </div>
+          <div>
+            <span>Benign predictions</span>
+            <strong>{stats.threat_prediction_counts?.Benign ?? 0}</strong>
+          </div>
+          <div>
+            <span>Average threat score</span>
+            <strong>{stats.average_threat_score ?? 0}</strong>
+          </div>
+          <div>
+            <span>Average behavioral score</span>
+            <strong>{stats.average_behavioral_score ?? 0}</strong>
+          </div>
+          <div>
+            <span>Behavioral high risk</span>
+            <strong>{stats.behavioral_risk_distribution?.High ?? 0}</strong>
+          </div>
+          <div>
+            <span>High risk</span>
+            <strong>{stats.risk_distribution?.High ?? 0}</strong>
+          </div>
+          <div>
+            <span>Medium risk</span>
+            <strong>{stats.risk_distribution?.Medium ?? 0}</strong>
+          </div>
+          <div>
+            <span>Low risk</span>
+            <strong>{stats.risk_distribution?.Low ?? 0}</strong>
+          </div>
+          <div>
+            <span>Behavioral medium risk</span>
+            <strong>{stats.behavioral_risk_distribution?.Medium ?? 0}</strong>
+          </div>
+          <div>
+            <span>Behavioral low risk</span>
+            <strong>{stats.behavioral_risk_distribution?.Low ?? 0}</strong>
+          </div>
+          <div>
+            <span>Behavioral unavailable</span>
+            <strong>{stats.behavioral_risk_distribution?.Unknown ?? 0}</strong>
+          </div>
+        </div>
+
+        <div className="analytics-trend">
+          <h3>Recent detection trend</h3>
+          {trend.length ? (
+            trend.map((item) => (
+              <div className="analytics-trend-row" key={item.date}>
+                <span>
+                  {new Date(`${item.date}T00:00:00`).toLocaleDateString(
+                    undefined,
+                    { month: "short", day: "numeric" }
+                  )}
+                </span>
+                <div
+                  className="analytics-trend-track"
+                  role="img"
+                  aria-label={`${item.count} detections on ${item.date}`}
+                >
+                  <span
+                    style={{ width: `${(item.count / trendMaximum) * 100}%` }}
+                  />
+                </div>
+                <strong>{item.count}</strong>
+              </div>
+            ))
+          ) : (
+            <p className="analytics-empty">No timestamped detections yet.</p>
+          )}
+        </div>
+
+        <div className="analytics-recent">
+          <h3>Recent detections</h3>
+          {stats.recent_detections?.length ? (
+            stats.recent_detections.slice(0, 5).map((detection) => (
+              <div className="analytics-row" key={detection.id}>
+                <span>{detection.filename || "Unknown file"}</span>
+                <strong>
+                  {detection.threat_prediction} - {detection.threat_score ?? 0}
+                </strong>
+              </div>
+            ))
+          ) : (
+            <p className="analytics-empty">No detections recorded yet.</p>
+          )}
         </div>
       </div>
     </div>

@@ -1,7 +1,13 @@
-def calculate_risk_score(static_score, ml_result):
+def calculate_risk_score(
+    static_score,
+    ml_result,
+    suspicious_signal=False,
+    threat_prediction=None,
+):
     """
     Combines static-analysis risk and ML classification
-    into a final risk score from 0 to 100.
+    into a final risk score from 0 to 100 while preserving
+    strong suspicious evidence from static/YARA/threat analysis.
     """
 
     static_score = float(static_score or 0)
@@ -14,6 +20,13 @@ def calculate_risk_score(static_score, ml_result):
     confidence = float(
         ml_result.get("confidence", 0) or 0
     )
+
+    threat_score = 0.0
+    if isinstance(threat_prediction, dict):
+        try:
+            threat_score = float(threat_prediction.get("threat_score", 0) or 0)
+        except (TypeError, ValueError):
+            threat_score = 0.0
 
     # When ML is not available, use the static score.
     if ml_classification == "Unknown":
@@ -32,15 +45,22 @@ def calculate_risk_score(static_score, ml_result):
             + ml_contribution
         )
 
-    # Benign prediction reduces risk.
+    # Benign ML is not allowed to silently override strong
+    # suspicious evidence from static/YARA/threat analysis.
     elif ml_classification == "Benign":
 
-        ml_contribution = confidence * 0.30
-
-        final_score = (
-            static_score * 0.70
-            - ml_contribution
-        )
+        if suspicious_signal:
+            final_score = max(
+                static_score,
+                float(threat_score),
+                (static_score * 0.80) + (confidence * 0.20),
+            )
+        else:
+            ml_contribution = confidence * 0.30
+            final_score = (
+                static_score * 0.70
+                - ml_contribution
+            )
 
     else:
         final_score = static_score
@@ -68,12 +88,19 @@ def get_risk_level(score):
     return "Low"
 
 
-def should_create_alert(score):
+def should_create_alert(score, classification="Unknown"):
     """
-    Generates an alert for high-risk detections.
+    Generates an alert for high-risk or clearly suspicious detections.
     """
 
-    return float(score) >= 70
+    score = float(score or 0)
+
+    if score >= 70:
+        return True
+
+    classification_name = str(classification or "").lower()
+
+    return classification_name in {"suspicious", "malicious", "malware"}
 
 
 def get_risk_explanation(
