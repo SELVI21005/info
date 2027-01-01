@@ -3,14 +3,17 @@ venv/
 yara_env/
 __pycache__/
 *.pyc
-.env
+.env*
+!.env.example
 
 backend/uploads/
 backend/build/
 backend/dist/
+backend/storage/db.json
 
 ember_dataset_2018_2/
 node_modules/
 dist/
 
 threatlens-ai/
+.docker-smoke.override.yml

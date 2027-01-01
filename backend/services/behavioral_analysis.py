@@ -1,6 +1,8 @@
 from pathlib import Path
 import re
+import logging
 
+logger = logging.getLogger(__name__)
 
 # These are treated as behavioral indicators, not proof of malware.
 PROCESS_INDICATORS = [
@@ -297,10 +299,11 @@ def analyze_behavior(file_path):
             "explanation": explanation,
         }
 
-    except Exception as error:
+    except Exception:
+        logger.exception("Behavioral analysis failed")
         return {
             "status": "error",
             "behavioral_score": 0,
             "behavioral_risk_level": "Unknown",
-            "error": str(error),
+            "error": "Behavioral analysis failed",
         }

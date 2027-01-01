@@ -141,6 +141,14 @@ function Upload() {
                 {detection.classification}
               </strong>
             </div>
+            <div>
+              <span>Malware Family</span>
+              <strong>
+                {detection.malware_family?.family || "Unknown/Unclassified"}
+                {detection.malware_family?.status === "identified" &&
+                  ` (${detection.malware_family.confidence}% evidence confidence)`}
+              </strong>
+            </div>
 
             <div>
               <span>Risk Score</span>

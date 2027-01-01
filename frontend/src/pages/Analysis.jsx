@@ -49,6 +49,7 @@ function Analysis() {
         );
       } catch (reportError) {
         setReportIds({});
+        setError(reportError.message || "Unable to load reports.");
       }
 
       if (items.length > 0) {
@@ -191,6 +192,29 @@ function Analysis() {
                   )}
 
                   {selected.classification}
+                </div>
+              </div>
+
+              <div className="analysis-section">
+                <div className="section-header">
+                  <div>
+                    <h2>Malware Family Identification</h2>
+                    <p>Attribution requires an explicit family-labelled signature.</p>
+                  </div>
+                </div>
+                <div className="ml-result-card">
+                  <div>
+                    <span>Family</span>
+                    <strong>{selected.malware_family?.family || "Unknown/Unclassified"}</strong>
+                  </div>
+                  <div>
+                    <span>Evidence confidence</span>
+                    <strong>{selected.malware_family?.confidence ?? 0}%</strong>
+                  </div>
+                  <div>
+                    <span>Evidence</span>
+                    <strong>{selected.malware_family?.evidence?.join("; ") || "No family-specific evidence found"}</strong>
+                  </div>
                 </div>
               </div>
 

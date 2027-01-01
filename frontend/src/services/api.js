@@ -1,4 +1,4 @@
-const API_BASE_URL = "http://127.0.0.1:8001";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 const TOKEN_KEY = "threatlens_token";
 
 async function parseResponse(response, fallbackMessage) {
@@ -17,21 +17,21 @@ function authHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export async function signup(name, email, password) {
+export async function signup(name, email, password, role) {
   const response = await fetch(`${API_BASE_URL}/api/auth/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name, email, password }),
+    body: JSON.stringify({ name, email, password, role }),
   });
 
   return parseResponse(response, "Unable to create account");
 }
 
-export async function signin(email, password) {
+export async function signin(email, password, role) {
   const response = await fetch(`${API_BASE_URL}/api/auth/signin`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, role }),
   });
   const data = await parseResponse(response, "Unable to sign in");
 
@@ -164,11 +164,128 @@ export async function downloadReport(reportId, format) {
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = objectUrl;
-  link.download = `ThreatLens_Report_${reportId}.${format === "excel" ? "xlsx" : "pdf"}`;
+  const extension = {
+    excel: "xlsx",
+    stix: "stix.json",
+    json: "json",
+    pdf: "pdf",
+  }[format];
+  link.download = `ThreatLens_Report_${reportId}.${extension || format}`;
   document.body.appendChild(link);
   link.click();
   link.remove();
   URL.revokeObjectURL(objectUrl);
+}
+
+export async function getUsers() {
+  const response = await fetch(`${API_BASE_URL}/api/users`, {
+    headers: authHeaders(),
+  });
+
+  return parseResponse(response, "Failed to load users");
+}
+
+export async function updateUserRole(userId, role) {
+  const response = await fetch(`${API_BASE_URL}/api/users/${userId}/role`, {
+    method: "PATCH",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+
+  return parseResponse(response, "Failed to update user role");
+}
+
+export async function getPlatformSettings() {
+  const response = await fetch(`${API_BASE_URL}/api/admin/platform-settings`, {
+    headers: authHeaders(),
+  });
+
+  return parseResponse(response, "Failed to load platform settings");
+}
+
+export async function updateSecurityPolicies(policies) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/security-policies`, {
+    method: "PUT",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(policies),
+  });
+
+  return parseResponse(response, "Failed to update security policies");
+}
+
+export async function getIntegrations() {
+  const response = await fetch(`${API_BASE_URL}/api/admin/integrations`, {
+    headers: authHeaders(),
+  });
+
+  return parseResponse(response, "Failed to load integrations");
+}
+
+export async function createIntegration(integration) {
+  const response = await fetch(`${API_BASE_URL}/api/admin/integrations`, {
+    method: "POST",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(integration),
+  });
+
+  return parseResponse(response, "Failed to create integration");
+}
+
+export async function updateIntegration(integrationId, updates) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/integrations/${integrationId}`,
+    {
+      method: "PATCH",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    }
+  );
+
+  return parseResponse(response, "Failed to update integration");
+}
+
+export async function deleteIntegration(integrationId) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/integrations/${integrationId}`,
+    { method: "DELETE", headers: authHeaders() }
+  );
+
+  return parseResponse(response, "Failed to delete integration");
+}
+
+export async function testIntegration(integrationId) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/admin/integrations/${integrationId}/test`,
+    { method: "POST", headers: authHeaders() }
+  );
+
+  return parseResponse(response, "Integration test failed");
+}
+
+export async function getAuditLog() {
+  const response = await fetch(`${API_BASE_URL}/api/admin/audit-log`, {
+    headers: authHeaders(),
+  });
+
+  return parseResponse(response, "Failed to load audit log");
+}
+
+export async function getIncidents() {
+  const response = await fetch(`${API_BASE_URL}/api/incidents`, {
+    headers: authHeaders(),
+  });
+
+  return parseResponse(response, "Failed to load incidents");
+}
+
+export async function updateIncident(incidentId, updates) {
+  const response = await fetch(`${API_BASE_URL}/api/incidents/${incidentId}`, {
+    method: "PATCH",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(updates),
+  });
+
+  return parseResponse(response, "Failed to update incident");
 }
 
 export async function analyzeFile(file) {

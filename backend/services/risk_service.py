@@ -88,14 +88,14 @@ def get_risk_level(score):
     return "Low"
 
 
-def should_create_alert(score, classification="Unknown"):
+def should_create_alert(score, classification="Unknown", threshold=70):
     """
     Generates an alert for high-risk or clearly suspicious detections.
     """
 
     score = float(score or 0)
 
-    if score >= 70:
+    if score >= float(threshold):
         return True
 
     classification_name = str(classification or "").lower()

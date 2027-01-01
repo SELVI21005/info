@@ -1,67 +1,90 @@
 import { useEffect, useState } from "react";
 import {
-  ShieldAlert,
-  RefreshCw,
   AlertTriangle,
-  Clock,
   Bell,
   Check,
+  Clock,
+  RefreshCw,
+  ShieldAlert,
 } from "lucide-react";
 
 import {
   getAlerts,
   getNotifications,
-  getUnreadNotificationCount,
   markNotificationRead,
 } from "../services/api";
 
 function Alerts() {
   const [alerts, setAlerts] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [notificationLoading, setNotificationLoading] = useState(true);
+  const [busyNotification, setBusyNotification] = useState("");
   const [error, setError] = useState("");
+  const [notificationError, setNotificationError] = useState("");
 
   useEffect(() => {
     loadAlerts();
   }, []);
 
   async function loadAlerts() {
-    try {
-      setLoading(true);
-      setError("");
+    setLoading(true);
+    setNotificationLoading(true);
+    setError("");
+    setNotificationError("");
 
-      const [alertsData, notificationsData, unreadData] = await Promise.all([
-        getAlerts(),
-        getNotifications(),
-        getUnreadNotificationCount(),
-      ]);
+    const [alertsResult, notificationsResult] = await Promise.allSettled([
+      getAlerts(),
+      getNotifications(),
+    ]);
 
-      setAlerts(alertsData.alerts || []);
-      setNotifications(notificationsData.notifications || []);
-      setUnreadCount(unreadData.unread_count || 0);
-    } catch (err) {
-      setError("Unable to load security alerts and notifications.");
-    } finally {
-      setLoading(false);
+    if (alertsResult.status === "fulfilled") {
+      setAlerts(alertsResult.value.alerts || []);
+    } else {
+      setAlerts([]);
+      setError(alertsResult.reason.message || "Unable to load security alerts.");
     }
+
+    if (notificationsResult.status === "fulfilled") {
+      setNotifications(notificationsResult.value.notifications || []);
+    } else {
+      setNotifications([]);
+      setNotificationError(
+        notificationsResult.reason.message || "Unable to load notifications."
+      );
+    }
+
+    setLoading(false);
+    setNotificationLoading(false);
   }
 
   async function handleMarkNotificationRead(notificationId) {
     try {
-      await markNotificationRead(notificationId);
-      const updated = notifications.map((notification) =>
-        notification.id === notificationId
-          ? { ...notification, read: true, status: "Read" }
-          : notification
+      setBusyNotification(notificationId);
+      setNotificationError("");
+      const result = await markNotificationRead(notificationId);
+      setNotifications((current) =>
+        current.map((notification) =>
+          notification.id === notificationId
+            ? result.notification
+            : notification
+        )
       );
-
-      setNotifications(updated);
-      setUnreadCount((count) => Math.max(0, count - 1));
-    } catch (err) {
-      setError("Unable to update notification status.");
+    } catch (requestError) {
+      setNotificationError(
+        requestError.message || "Unable to update notification status."
+      );
+    } finally {
+      setBusyNotification("");
     }
   }
+
+  const unreadCount = notifications.filter(
+    (notification) => !notification.read
+  ).length;
+  const highRiskCount = alerts.filter(
+    (alert) => alert.risk_level?.toLowerCase() === "high"
+  ).length;
 
   return (
     <div className="alerts-page">
@@ -70,14 +93,15 @@ function Alerts() {
           <h1>Security Alerts</h1>
           <p>Monitor high-risk files detected by ThreatLens AI.</p>
         </div>
-
-        <button className="refresh-button" onClick={loadAlerts} disabled={loading}>
+        <button
+          className="refresh-button"
+          onClick={loadAlerts}
+          disabled={loading || notificationLoading}
+        >
           <RefreshCw size={17} />
           Refresh
         </button>
       </div>
-
-      {error && <div className="error-banner">{error}</div>}
 
       <div className="alerts-summary">
         <div className="stat-card">
@@ -86,145 +110,170 @@ function Alerts() {
           </div>
           <div>
             <p>Total Alerts</p>
-            <h2>{alerts.length}</h2>
+            <h2>{loading || error ? "—" : alerts.length}</h2>
           </div>
         </div>
-
         <div className="stat-card">
           <div className="stat-icon">
             <Bell size={22} />
           </div>
           <div>
             <p>Unread Notifications</p>
-            <h2>{unreadCount}</h2>
+            <h2>
+              {notificationLoading || notificationError ? "—" : unreadCount}
+            </h2>
           </div>
         </div>
-
         <div className="stat-card">
           <div className="stat-icon">
             <AlertTriangle size={22} />
           </div>
           <div>
             <p>High Risk</p>
-            <h2>{alerts.filter((alert) => alert.risk_level === "High").length}</h2>
+            <h2>{loading || error ? "—" : highRiskCount}</h2>
           </div>
         </div>
       </div>
 
-      <div className="alerts-card">
+      <section className="alerts-card">
         <div className="section-header">
           <div>
             <h2>Threat Alerts</h2>
-            <p>Alerts generated when the risk score reaches the configured threshold.</p>
+            <p>Alerts generated when a detection reaches the configured risk threshold.</p>
           </div>
         </div>
 
+        {error && <div className="error-banner">{error}</div>}
         {loading ? (
           <div className="loading">Loading security alerts...</div>
-        ) : alerts.length === 0 ? (
+        ) : error ? null : alerts.length === 0 ? (
           <div className="empty-state">
             <ShieldAlert size={40} />
-            <h3>No active alerts</h3>
-            <p>High-risk detections will appear here automatically.</p>
+            <h3>No alerts available</h3>
+            <p>High-risk detections will appear here when generated.</p>
           </div>
         ) : (
           <div className="alerts-list">
             {alerts.map((alert) => (
-              <div className="alert-item" key={alert.id}>
+              <article className="alert-item" key={alert.id}>
                 <div className="alert-icon">
                   <ShieldAlert size={22} />
                 </div>
-
                 <div className="alert-content">
                   <div className="alert-title-row">
-                    <h3>{alert.message}</h3>
-                    <span className="risk-badge">{alert.risk_level}</span>
+                    <h3>{alert.message || "Security alert"}</h3>
+                    <span className="risk-badge">
+                      {alert.risk_level || "Unknown"}
+                    </span>
                   </div>
-
                   <p>
-                    File: <strong>{alert.filename}</strong>
+                    File: <strong>{alert.filename || "Unknown"}</strong>
                   </p>
-
                   <div className="alert-meta">
                     <span>
-                      Risk Score: <strong>{alert.risk_score}/100</strong>
+                      Risk Score: <strong>{alert.risk_score ?? "N/A"}/100</strong>
                     </span>
-
                     <span>
                       <Clock size={15} />
-                      {alert.timestamp ? new Date(alert.timestamp).toLocaleString() : "N/A"}
+                      {alert.timestamp
+                        ? new Date(alert.timestamp).toLocaleString()
+                        : "N/A"}
                     </span>
                   </div>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="alerts-card" style={{ marginTop: "20px" }}>
+      <section className="alerts-card" style={{ marginTop: 20 }}>
         <div className="section-header">
           <div>
             <h2>Notifications</h2>
-            <p>High-risk alerts automatically generate notification records.</p>
+            <p>Notifications associated with high-risk detections.</p>
           </div>
         </div>
 
-        {loading ? (
+        {notificationError && (
+          <div className="error-banner">{notificationError}</div>
+        )}
+        {notificationLoading ? (
           <div className="loading">Loading notifications...</div>
-        ) : notifications.length === 0 ? (
+        ) : notificationError ? null : notifications.length === 0 ? (
           <div className="empty-state">
             <Bell size={40} />
-            <h3>No notifications</h3>
-            <p>Notifications for high-risk detections will appear here.</p>
+            <h3>No notifications available</h3>
+            <p>Notifications will appear here when generated.</p>
           </div>
         ) : (
           <div className="alerts-list">
             {notifications.map((notification) => (
-              <div className="alert-item" key={notification.id} style={{ opacity: notification.read ? 0.75 : 1 }}>
+              <article
+                className="alert-item"
+                key={notification.id}
+                style={{ opacity: notification.read ? 0.75 : 1 }}
+              >
                 <div className="alert-icon">
                   <Bell size={22} />
                 </div>
-
                 <div className="alert-content">
                   <div className="alert-title-row">
-                    <h3>{notification.title}</h3>
+                    <h3>{notification.title || "Threat notification"}</h3>
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                      <span className="risk-badge" style={{ textTransform: "capitalize" }}>
+                      <span className="risk-badge">
                         {notification.severity || "High"}
                       </span>
                       {!notification.read && (
-                        <button className="refresh-button" onClick={() => handleMarkNotificationRead(notification.id)}>
+                        <button
+                          className="refresh-button"
+                          onClick={() =>
+                            handleMarkNotificationRead(notification.id)
+                          }
+                          disabled={busyNotification === notification.id}
+                        >
                           <Check size={15} />
-                          Mark read
+                          {busyNotification === notification.id
+                            ? "Updating..."
+                            : "Mark read"}
                         </button>
                       )}
                     </div>
                   </div>
-
                   <p>{notification.message}</p>
-
                   <div className="alert-meta">
                     <span>
-                      File: <strong>{notification.related_file || notification.filename || "Unknown"}</strong>
+                      File:{" "}
+                      <strong>
+                        {notification.related_file ||
+                          notification.filename ||
+                          "Unknown"}
+                      </strong>
                     </span>
                     <span>
-                      Detection: <strong>{notification.detection_id || notification.related_detection_id || "N/A"}</strong>
+                      Detection:{" "}
+                      <strong>
+                        {notification.detection_id ||
+                          notification.related_detection_id ||
+                          "N/A"}
+                      </strong>
                     </span>
                     <span>
                       <Clock size={15} />
-                      {notification.timestamp ? new Date(notification.timestamp).toLocaleString() : "N/A"}
+                      {notification.timestamp
+                        ? new Date(notification.timestamp).toLocaleString()
+                        : "N/A"}
                     </span>
                     <span>
                       Status: <strong>{notification.read ? "Read" : "Unread"}</strong>
                     </span>
                   </div>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

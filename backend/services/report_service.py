@@ -35,6 +35,12 @@ def generate_report(analysis, alert=None):
         "file_size": analysis.get("file_size"),
         "static_analysis": analysis.get("static_analysis"),
         "ml_analysis": analysis.get("ml_analysis"),
+        "malware_family": analysis.get("malware_family") or {
+            "family": "Unknown/Unclassified",
+            "confidence": 0,
+            "status": "unclassified",
+            "evidence": [],
+        },
         "behavioral_analysis": behavioral_analysis,
         "behavioral_score": behavioral_analysis.get("behavioral_score"),
         "behavioral_risk_level": behavioral_analysis.get("behavioral_risk_level"),
@@ -72,6 +78,7 @@ def _section_rows(report):
     metadata = static.get("metadata") or {}
     pe = static.get("pe_analysis") or {}
     ml = report.get("ml_analysis") or {}
+    malware_family = report.get("malware_family") or {}
     behavioral_analysis = report.get("behavioral_analysis") or {}
     threat_prediction = report.get("threat_prediction") or {}
     alert = report.get("alert_status") or {}
@@ -89,6 +96,9 @@ def _section_rows(report):
         ]),
         ("CLASSIFICATION SUMMARY", [
             ("Final classification", report.get("classification")),
+            ("Malware family", malware_family.get("family")),
+            ("Family confidence", malware_family.get("confidence")),
+            ("Family evidence", malware_family.get("evidence")),
             ("ML classification", ml.get("classification")),
             ("ML confidence", ml.get("confidence")),
             ("Static classification", static.get("static_classification")),
@@ -224,7 +234,7 @@ def build_excel_report(report):
     section_fill = PatternFill("solid", fgColor="DDEFF3")
 
     section_map = {
-        "Summary": [("Report ID", report.get("id")), ("Generated", report.get("generated_at")), ("Classification", report.get("classification")), ("Risk Score", report.get("risk_score")), ("Risk Level", report.get("risk_level")), ("Detection Timestamp", report.get("detection_timestamp"))],
+        "Summary": [("Report ID", report.get("id")), ("Generated", report.get("generated_at")), ("Classification", report.get("classification")), ("Malware family", (report.get("malware_family") or {}).get("family")), ("Family confidence", (report.get("malware_family") or {}).get("confidence")), ("Risk Score", report.get("risk_score")), ("Risk Level", report.get("risk_level")), ("Detection Timestamp", report.get("detection_timestamp"))],
         "File Information": _section_rows(report)[0][1],
         "Static Analysis": _section_rows(report)[2][1],
         "ML Analysis": _section_rows(report)[3][1],

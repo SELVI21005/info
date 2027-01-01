@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import { getDashboard } from "../services/api";
+import { getDashboardTitle } from "../roleRouting";
 
 const EMPTY_DASHBOARD = {
   total_files: 0,
@@ -23,6 +24,7 @@ const EMPTY_DASHBOARD = {
     Suspicious: 0,
     Malicious: 0,
   },
+  malware_family_counts: {},
   risk_distribution: {
     High: 0,
     Medium: 0,
@@ -51,7 +53,7 @@ function normalizeDashboard(payload) {
   };
 }
 
-function Dashboard() {
+function Dashboard({ user }) {
   const [dashboard, setDashboard] = useState(EMPTY_DASHBOARD);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -78,6 +80,7 @@ function Dashboard() {
   }
 
   const stats = dashboard ?? EMPTY_DASHBOARD;
+  const dashboardTitle = getDashboardTitle(user?.role) || "Threat Dashboard";
   const trend = Array.isArray(stats.recent_detection_trend)
     ? stats.recent_detection_trend
     : [];
@@ -120,9 +123,9 @@ function Dashboard() {
     <div className="dashboard-page">
       <div className="page-header">
         <div>
-          <h1>Threat Dashboard</h1>
+          <h1>{dashboardTitle}</h1>
           <p>
-            Monitor malware detection activity and security events.
+            Monitor malware detection activity and security events for your role.
           </p>
         </div>
 
@@ -145,6 +148,21 @@ function Dashboard() {
           Loading...
         </div>
       )}
+
+      <section className="dashboard-profile">
+        <div className="section-header">
+          <div>
+            <h2>Signed-in profile</h2>
+            <p>Your authenticated account and assigned access role.</p>
+          </div>
+        </div>
+        <div className="dashboard-profile-grid">
+          <div><span>Name</span><strong>{user?.name || "Unavailable"}</strong></div>
+          <div><span>Email</span><strong>{user?.email || "Unavailable"}</strong></div>
+          <div><span>User ID</span><strong>{user?.id || "Unavailable"}</strong></div>
+          <div><span>Role</span><strong>{user?.role_label || user?.role || "Invalid role"}</strong></div>
+        </div>
+      </section>
 
       <div className="stats-grid">
         {cards.map((card) => {
@@ -200,6 +218,24 @@ function Dashboard() {
             <p>
               Combined threat and behavioral indicators from recent analysis.
             </p>
+          </div>
+        </div>
+
+        <div className="dashboard-section">
+          <div className="section-header">
+            <div>
+              <h2>Identified Malware Families</h2>
+              <p>Only explicit family-signature matches are attributed; other samples remain unclassified.</p>
+            </div>
+          </div>
+          <div className="monitoring-card analytics-grid">
+            {Object.entries(stats.malware_family_counts || {}).length === 0 ? (
+              <div><span>Family attribution</span><strong>None identified</strong></div>
+            ) : Object.entries(stats.malware_family_counts)
+              .sort((left, right) => right[1] - left[1])
+              .map(([family, count]) => (
+                <div key={family}><span>{family}</span><strong>{count}</strong></div>
+              ))}
           </div>
         </div>
 

@@ -38,14 +38,19 @@ def predict_threat(static_score, ml_result, behavioral_result):
     indicators 25%. If ML is unavailable or Unknown, its weight is removed
     and the available component weights are normalized.
     """
+    behavioral_score = None
+    if (
+        isinstance(behavioral_result, dict)
+        and behavioral_result.get("status") != "disabled_by_policy"
+    ):
+        behavioral_score = _bounded_score(
+            behavioral_result.get("behavioral_score", 0)
+        )
+
     scores = {
         "static_score": _bounded_score(static_score),
         "ml_score": _ml_score(ml_result),
-        "behavioral_score": _bounded_score(
-            (behavioral_result or {}).get("behavioral_score", 0)
-            if isinstance(behavioral_result, dict)
-            else 0
-        ),
+        "behavioral_score": behavioral_score,
     }
 
     weights = {
@@ -95,6 +100,10 @@ def predict_threat(static_score, ml_result, behavioral_result):
                 if scores["ml_score"] is not None
                 else None
             ),
-            "behavioral_score": round(scores["behavioral_score"], 2),
+            "behavioral_score": (
+                round(scores["behavioral_score"], 2)
+                if scores["behavioral_score"] is not None
+                else None
+            ),
         },
     }
