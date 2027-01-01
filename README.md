@@ -222,50 +222,63 @@ Compose bind-mounts `backend/storage` and `backend/uploads`; `docker compose dow
 
 ## Prepare a Render deployment
 
-**Deployment has not been performed.** The following is a preparation checklist for deploying the frontend and backend as separate Render services. No production domain is available yet, and the current public GitHub history contains a database file that must be addressed before connecting a host to the repository.
+## Live Deployment
 
-### Backend web service
+ThreatLens AI is deployed on Render using separate frontend and backend services.
 
-Create a Render Web Service using the repository after the repository-safety work is reviewed and published:
+### Live Application
 
-| Setting | Value |
-| --- | --- |
-| Root directory | `backend` |
-| Runtime | Python |
-| Build command | `pip install -r requirements.txt` |
-| Start command | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
-| Health-check path | `/health` |
+- **Frontend:** https://threatlens-ai-frontend.onrender.com
+- **Backend API:** https://threatlens-ai-backend-qepm.onrender.com
+- **Backend health endpoint:** https://threatlens-ai-backend-qepm.onrender.com/health
 
-Configure `THREATLENS_ENV=production`, a fresh strong `THREATLENS_JWT_SECRET`, and `THREATLENS_FRONTEND_URL` set to the frontend service's exact public origin (no path or trailing slash). Add `THREATLENS_INTEGRATION_ENCRYPTION_KEY` only if integrations that store credentials are enabled. Configure SMTP only if password-reset email delivery is required. Enter secret values in the provider's secret environment settings; do not add them to a blueprint file or commit them.
+### Deployment Architecture
 
-The current backend CORS allowlist contains only `http://localhost:5173` and `http://127.0.0.1:5173`. **A separate Render frontend will not be allowed by CORS as currently implemented.** Before using the separate-service layout, make a narrowly scoped backend change to allow only the configured production frontend origin, while retaining the local development origins. Setting `THREATLENS_FRONTEND_URL` alone does not currently configure CORS.
+| Component | Technology | Hosting |
+|---|---|---|
+| Frontend | React, Vite | Render Static Site |
+| Backend | Python, FastAPI, Uvicorn | Render Web Service |
+| Authentication | JWT and RBAC | Backend |
+| API communication | HTTPS and configured CORS | Frontend to Backend |
 
-### Frontend static site
+### Environment Configuration
 
-Create a Render Static Site from the same repository:
+The frontend uses:
 
-| Setting | Value |
-| --- | --- |
-| Root directory | `frontend` |
-| Build command | `npm ci && npm run build` |
-| Publish directory | `dist` |
-| Build-time environment | `VITE_API_BASE_URL=https://<backend-service-host>` |
+`VITE_API_BASE_URL`
 
-The frontend is a React single-page application. Configure the host's SPA fallback so unknown client routes serve `/index.html`. Replace the illustrative backend host with the actual HTTPS service URL assigned by Render. `VITE_API_BASE_URL` is public frontend configuration, not a secret. After the site receives its public URL, set that exact origin as the backend's `THREATLENS_FRONTEND_URL` and permitted CORS origin. Rebuild the frontend if its API base URL changes.
+The backend uses environment variables including:
 
-### Persistent data decision — deployment blocker
+- `THREATLENS_ENV`
+- `THREATLENS_JWT_SECRET`
+- `THREATLENS_FRONTEND_URL`
+- `THREATLENS_CORS_ORIGINS`
 
-The application currently stores user, detection, report, alert, incident, and audit records in `backend/storage/db.json`, and uploaded files in `backend/uploads/`. These are local filesystem paths, not MongoDB or another managed database. A standard ephemeral service filesystem must not be treated as durable storage. A single-instance persistent disk mounted at the backend's storage and upload directories may be a temporary demonstration option if the selected Render service plan supports it; verify current provider limitations and backup/restore behavior. A mounted JSON file is not a safe multi-instance database: writes are serialized only within one backend process. Keep the choice of MongoDB or another database under review; a production migration requires application changes, schema/data migration, backups, and tests. Do not scale backend replicas while relying on the current JSON file.
+Secret values are configured through Render environment settings and are not stored in the GitHub repository.
 
-### Required repository/security gate before connecting Render
+### Deployment Verification
 
-1. The public repository currently has `backend/storage/db.json` in its existing Git history. It contains account identifiers, password hashes, and application/audit data. Removing the path from a future commit does not delete old public commits, clones, or forks.
-2. Treat the exposed account data and password hashes as compromised: reset affected account passwords and any reused credentials, and review whether the stored records include data that requires notification or retention action.
-3. Coordinate a history cleanup with collaborators before any history rewrite. A rewrite and force-push were **not** performed. Making a repository private or deleting the current file does not invalidate copies already made.
-4. Review the staged local removal of `backend/storage/db.json` before committing. The local file remains in place and unchanged; `.gitignore` now prevents its future accidental addition. Keep production secrets in Render's secret settings and never in Git history.
-5. Only connect Render to a reviewed, sanitized repository revision after the backend CORS origin and durable-storage strategy are resolved.
+The live application has been manually checked for:
 
-The Render settings above are a deployment plan, not evidence of a live deployment. Confirm the current Render dashboard options and plan-specific disk behavior before provisioning services.
+- Login and authentication.
+- Backend API connectivity.
+- Malware and benign file analysis.
+- Risk scoring and classification.
+- Dashboard statistics.
+- Detection history and alerts.
+- Report viewing.
+- PDF and Excel exports.
+
+### Free-Tier Limitations
+
+The application currently uses Render Free services.
+
+- Services may spin down when inactive, resulting in slower initial requests.
+- The backend filesystem is ephemeral.
+- JSON database records and uploaded files are not guaranteed to survive restarts or redeployments.
+- The current JSON storage implementation is intended for demonstration and is not suitable for horizontally scaled production deployment.
+
+A persistent database and reliable file storage are recommended future improvements.
 
 ## API and Swagger
 
@@ -366,21 +379,44 @@ Screenshots were not available during this documentation pass. Add real, current
 
 ## Repository safety
 
-- Copy `.env.example` to `.env`; never commit `.env`, tokens, passwords, or generated secrets.
-- `backend/storage/db.json` is runtime data and must stay local/ignored. It can contain account identifiers, password hashes, analysis records, and audit events.
-- `backend/uploads/`, Python environments/caches, frontend `node_modules`, build outputs, and the EMBER dataset are not application source artifacts.
-- The approximately 32 MB model pickle is required for current PE inference and is tracked. Only load trusted model artifacts; joblib/pickle files can execute code when deserialized.
-- The database has existed in the public Git repository history. Removing it from a future commit does not erase old public copies; coordinate a history cleanup and rotate/reset affected credentials before treating the repository as sanitized.
+The public GitHub repository has been cleaned using a sanitized repository history. The previously tracked runtime database file, `backend/storage/db.json`, was excluded from the published repository history.
+
+### Security Measures
+
+- Runtime database files and uploaded files are excluded through `.gitignore`.
+- Environment files containing secrets are excluded from version control.
+- `.env.example` contains placeholder configuration values only.
+- JWT secrets and deployment-specific settings are configured through Render environment variables.
+- The application uses JWT authentication and role-based access control (RBAC).
+
+### Important Security Note
+
+Although the repository history has been cleaned and updated, previously created clones, forks, cached copies, or downloaded files may still contain older versions.
+
+Do not commit database files, uploaded samples, credentials, private keys, or other sensitive information.
+
+Keep a separate private backup of important local data.
 
 ## Limitations and security considerations
 
-- Analysis is static. Behavioral indicators are strings/heuristics from file contents, not confirmed behavior from execution; there is no dynamic sandbox or detonation environment.
-- The Random Forest is based on EMBER-derived features. The configured probability thresholds are provisional, and this repository does not establish real-world detection accuracy.
-- JSON-file persistence is suitable for a small demonstration, not concurrent multi-worker or horizontally scaled production deployments. Use backups and a transactional database before scaling.
-- The Compose stack serves HTTP on the published frontend port. Production TLS, domain routing, secret management, backups, monitoring, and resource limits must be provided by the deployment environment.
-- Backend CORS currently allows only the local Vite origins. The same-origin Nginx proxy avoids cross-origin browser requests in Compose. A separately hosted frontend/API currently requires a small backend CORS configuration change; `THREATLENS_FRONTEND_URL` alone does not enable that origin.
-- SMTP must be configured for password-reset email delivery. Admin bootstrap credentials and signing/encryption keys must be unique, strong, and stored outside source control.
-- This project has not received a security certification or live production deployment review. Do not use it as the sole control for protecting systems.
+ThreatLens AI is currently deployed as a demonstration application. It has not undergone a complete independent security audit or production-readiness assessment.
+
+### Current Limitations
+
+- The application uses JSON-based local persistence rather than a production database.
+- Render's Free-tier filesystem is ephemeral, so uploaded files and stored records are not guaranteed to persist across restarts or redeployments.
+- Free-tier services may experience cold starts after periods of inactivity.
+- Machine-learning inference is limited to supported PE executable files. Non-PE files may show ML classification as unavailable or unknown.
+- Malware family attribution may remain unknown when the available evidence is insufficient.
+- Detection results should be treated as automated analysis indicators, not as a guarantee that a file is safe or malicious.
+
+### Security Considerations
+
+- Use strong, unique JWT secrets in deployment settings.
+- Never upload confidential or sensitive files to a public demonstration deployment.
+- Keep dependencies and deployment environment variables updated.
+- Use persistent database and file-storage services before moving to production.
+- Conduct further security testing and review before handling real-world sensitive data.
 
 ## Future improvements
 
